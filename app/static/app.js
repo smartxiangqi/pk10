@@ -2,6 +2,20 @@ const $=s=>document.querySelector(s);let token=localStorage.getItem("pk10token")
 async function api(p,o={}){o.headers={...(o.headers||{}),...(token?{Authorization:"Bearer "+token}:{})};if(o.body){o.headers["Content-Type"]="application/json";o.body=JSON.stringify(o.body)}let r=await fetch("/api"+p,o),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||"请求失败");return d}
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const balls=a=>'<div class="balls">'+a.map(n=>'<i class="ball">'+n+'</i>').join("")+'</div>';
+
+async function loadMacau(){
+ const status=$("#macauStatus"),view=$("#macauLatest"),hist=$("#macauHistory");
+ try{
+  const d=await api("/macau/latest");
+  const changed=view.dataset.issue!==d.issue;
+  status.textContent="接口连接正常 · 第三方数据 · 开奖时间："+d.draw_time+" · 最近获取："+d.fetched_at;
+  view.dataset.issue=d.issue;
+  view.innerHTML='<div class="macau-card"><b>第 '+esc(d.issue)+' 期</b><div class="macau-balls">'+d.numbers.map((n,i)=>'<i class="macau-ball '+(changed?'reveal':'')+'" style="--delay:'+(i*0.16)+'s">'+n+'</i>').join('')+'</div><small>号码顺序按接口返回 · 共10个号码</small></div>';
+  const hs=await api("/macau/history");
+  hist.innerHTML=hs.map(x=>'<div class="macau-history-row"><b>'+esc(x.issue)+'</b><span>'+esc(x.draw_time)+'</span><div class="macau-balls compact">'+x.numbers.map(n=>'<i class="macau-ball">'+n+'</i>').join('')+'</div></div>').join('')||"暂无已保存记录";
+ }catch(e){status.textContent="暂时无法取得经过校验的第三方开奖数据："+e.message; if(!view.innerHTML)view.textContent="当前不显示未经核实的号码。"}
+}
+
 async function load(){try{let [d,s,n]=await Promise.all([api("/draws"),api("/stats"),api("/notices")]);$("#latest").innerHTML=d.slice(0,3).map(x=>'<div class="draw"><b>'+esc(x.issue)+'</b>'+balls(x.numbers)+'</div>').join("");render(d);$("#stats").innerHTML='<div class="stats"><div>统计期数<b>'+s.periods+'</b></div><div>冠亚和大<b>'+s.top2.big+'</b></div><div>冠亚和小<b>'+s.top2.small+'</b></div><div>冠亚和单<b>'+s.top2.odd+'</b></div><div>冠亚和双<b>'+s.top2.even+'</b></div></div>';$("#freq").innerHTML=s.frequency.map((v,i)=>'<span class="freq">'+(i+1)+'号：'+v+'次</span>').join("");$("#notices").innerHTML=n.map(x=>'<div class="notice"><b>'+esc(x.title)+'</b><p>'+esc(x.body)+'</p></div>').join("")}catch(e){$("#latest").textContent=e.message}}
 function render(d){$("#rows").innerHTML=d.map(x=>'<div class="row"><b>'+esc(x.issue)+'</b>'+balls(x.numbers)+' <small>模拟数据</small></div>').join("")}
 $("#search").onclick=async()=>render(await api("/draws?q="+encodeURIComponent($("#q").value)));
@@ -14,4 +28,4 @@ async function tab(t){let el=$("#ac");try{if(t==="draws"){let ds=await api("/dra
 else if(t==="users"){let us=await api("/admin/users");el.innerHTML=us.map(u=>'<div class="row">'+esc(u.username)+' · '+(u.active?"正常":"停用")+' '+(!u.admin?'<button data-u="'+u.id+'" data-a="'+(!u.active)+'">切换状态</button>':'管理员')+'</div>').join("");el.querySelectorAll("[data-u]").forEach(b=>b.onclick=async()=>{await api("/admin/users/"+b.dataset.u+"/status",{method:"PATCH",body:{active:b.dataset.a==="true"}});tab(t)})}
 else if(t==="notices"){let ns=await api("/admin/notices");el.innerHTML='<input id="nt" placeholder="公告标题"><input id="nb" placeholder="公告内容"><button id="na">发布</button>'+ns.map(n=>'<div class="row">'+esc(n.title)+' <button data-nd="'+n.id+'">删除</button></div>').join("");$("#na").onclick=async()=>{await api("/admin/notices",{method:"POST",body:{title:$("#nt").value,body:$("#nb").value,published:true}});tab(t);load()};el.querySelectorAll("[data-nd]").forEach(b=>b.onclick=async()=>{await api("/admin/notices/"+b.dataset.nd,{method:"DELETE"});tab(t);load()})}
 else{let ls=await api("/admin/logs");el.innerHTML=ls.map(x=>'<div class="row">'+esc(x.action)+' · '+esc(x.detail)+' · '+esc(x.created)+'</div>').join("")||"暂无日志"}}catch(e){el.textContent=e.message}}
-load();
+load();loadMacau();setInterval(loadMacau,30000);
