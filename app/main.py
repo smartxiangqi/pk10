@@ -1,4 +1,4 @@
-import os,json,sqlite3,hashlib,hmac,secrets,time,base64
+import os,json,sqlite3,hashlib,hmac,secrets,time,base64,urllib.request
 from pathlib import Path
 from datetime import datetime,timezone
 from typing import Optional
@@ -31,6 +31,7 @@ def init():
  CREATE TABLE IF NOT EXISTS draws(id INTEGER PRIMARY KEY,issue TEXT UNIQUE,numbers TEXT,created TEXT);
  CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,title TEXT,body TEXT,published INTEGER DEFAULT 1,created TEXT);
  CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY,action TEXT,detail TEXT,created TEXT);
+ CREATE TABLE IF NOT EXISTS macau_draws(id INTEGER PRIMARY KEY,issue TEXT UNIQUE,numbers TEXT,draw_time TEXT,raw TEXT,fetched_at TEXT);
  """)
  if not c.execute("select id from users where username=?",(ADMIN,)).fetchone():c.execute("insert into users(username,password,admin,points,created) values(?,?,1,0,?)",(ADMIN,ph(ADMIN_PASSWORD),now()))
  if not c.execute("select id from draws limit 1").fetchone():
@@ -70,6 +71,47 @@ class Notice(BaseModel):
 def startup():init()
 @app.get("/",response_class=HTMLResponse)
 def home():return (ROOT/"app/static/index.html").read_text(encoding="utf8")
+
+MACAU_PK10_API="https://macaumarksix.com/api/macaujc5.com"
+_macau_cache={"at":0,"data":None}
+def fetch_macau_pk10():
+ now_ts=time.time()
+ if _macau_cache["data"] and now_ts-_macau_cache["at"]<20:
+  return _macau_cache["data"]
+ req=urllib.request.Request(MACAU_PK10_API,headers={"User-Agent":"PK10-Simulation/1.0","Accept":"application/json"})
+ try:
+  with urllib.request.urlopen(req,timeout=8) as response:
+   payload=json.loads(response.read(1024*256).decode("utf-8"))
+ except Exception as e:
+  raise HTTPException(502,"第三方开奖接口暂时无法访问")
+ item=payload[0] if isinstance(payload,list) and payload else payload
+ if not isinstance(item,dict):
+  raise HTTPException(502,"第三方接口返回格式不正确")
+ issue=str(item.get("expect") or "").strip()
+ draw_time=str(item.get("openTime") or "").strip()
+ code=str(item.get("openCode") or "").strip()
+ try:
+  numbers=[int(x.strip()) for x in code.split(",")]
+  if len(numbers)!=10 or sorted(numbers)!=list(range(1,11)) or not issue or not draw_time:
+   raise ValueError()
+  datetime.strptime(draw_time,"%Y-%m-%d %H:%M:%S")
+ except Exception:
+  raise HTTPException(502,"第三方接口数据校验失败，未展示未经验证的号码")
+ fetched=now()
+ data={"issue":issue,"numbers":numbers,"draw_time":draw_time,"fetched_at":fetched,"source":MACAU_PK10_API,"simulated":False}
+ c=db()
+ c.execute("insert into macau_draws(issue,numbers,draw_time,raw,fetched_at) values(?,?,?,?,?) on conflict(issue) do update set numbers=excluded.numbers,draw_time=excluded.draw_time,raw=excluded.raw,fetched_at=excluded.fetched_at",(issue,json.dumps(numbers),draw_time,json.dumps(item,ensure_ascii=False),fetched))
+ c.commit();c.close()
+ _macau_cache.update({"at":now_ts,"data":data})
+ return data
+@app.get("/api/macau/latest")
+def macau_latest():
+ return fetch_macau_pk10()
+@app.get("/api/macau/history")
+def macau_history(limit:int=Query(50,ge=1,le=200)):
+ c=db();rs=c.execute("select issue,numbers,draw_time,fetched_at from macau_draws order by draw_time desc,id desc limit ?",(limit,)).fetchall();c.close()
+ return [{"issue":r["issue"],"numbers":json.loads(r["numbers"]),"draw_time":r["draw_time"],"fetched_at":r["fetched_at"],"simulated":False} for r in rs]
+
 @app.get("/api/health")
 def health():return {"status":"ok","mode":"simulation"}
 @app.post("/api/register")
