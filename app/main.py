@@ -56,6 +56,9 @@ def log(c,a,action,detail):c.execute("insert into logs(action,detail,created) va
 class Cred(BaseModel):
  username:str=Field(min_length=3,max_length=32,pattern=r"^[A-Za-z0-9_]+$")
  password:str=Field(min_length=8,max_length=128)
+class LoginCred(BaseModel):
+ username:str=Field(min_length=3,max_length=32,pattern=r"^[A-Za-z0-9_]+$")
+ password:str=Field(min_length=1,max_length=128)
 class Draw(BaseModel):
  issue:str=Field(min_length=1,max_length=50)
  numbers:list[int]
@@ -79,7 +82,7 @@ def register(b:Cred):
  except sqlite3.IntegrityError:raise HTTPException(409,"用户名已存在")
  finally:c.close()
 @app.post("/api/login")
-def login(b:Cred):
+def login(b:LoginCred):
  c=db();r=c.execute("select * from users where username=?",(b.username,)).fetchone();c.close()
  if not r or not r["active"] or not check(b.password,r["password"]):raise HTTPException(401,"用户名或密码错误")
  u={k:r[k] for k in ("id","username","admin","active","points","created")}
