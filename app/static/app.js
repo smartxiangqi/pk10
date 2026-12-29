@@ -8,7 +8,8 @@ async function loadMacau(){
  try{
   const d=await api("/macau/latest");
   const changed=view.dataset.issue!==d.issue;
-  status.textContent="接口连接正常 · 第三方数据 · 开奖时间："+d.draw_time+" · 最近获取："+d.fetched_at;
+  const ageHours=(Date.now()-new Date(d.draw_time.replace(" ","T")+"Z").getTime())/3600000;
+  status.textContent=(ageHours>24?"⚠ 接口有响应，但返回开奖时间已超过24小时，暂不能确认数据实时性。":"接口连接正常 · 第三方数据")+" · 开奖时间："+d.draw_time+" · 最近获取："+d.fetched_at;
   view.dataset.issue=d.issue;
   view.innerHTML='<div class="macau-card"><b>第 '+esc(d.issue)+' 期</b><div class="macau-balls">'+d.numbers.map((n,i)=>'<i class="macau-ball '+(changed?'reveal':'')+'" style="--delay:'+(i*0.16)+'s">'+n+'</i>').join('')+'</div><small>号码顺序按接口返回 · 共10个号码</small></div>';
   const hs=await api("/macau/history");
